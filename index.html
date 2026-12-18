@@ -869,8 +869,8 @@ const zones=['Sunlit Meadow','Deep Forest','Rocky Pass','Sunset Beach','Blizzard
 const labels={slide8:'Rockslide',fallen8:'Fallen tree',log:'Fallen log',sticks:'Tangled sticks',birchLog:'Fallen birch',snowLog:'Snowy trunk',
  scree:'Low rockfall',driftwood:'Driftwood',stump:'Broken stump',boulder:'Boulder',branch:'Low branch',
  deer:'Deer crossing',lizard:'Lizard crossing',bear:'Polar bear',meerkat:'Meerkat',sheep:'Sheep on the trail',
- crack8:'Crack in the trail',bump8:'Bump in the trail',gap8:'Gap in the trail',duck8:'Overhanging bough',roots8:'Tree roots',ledge8:'Rock shelf'};
-const clearance={log:.34,birchLog:.33,sticks:.29,snowLog:.38,driftwood:.37,scree:.42,crack8:.22,bump8:.40,gap8:.30,roots8:.30,ledge8:.80};
+ crack8:'Crack in the trail',bump8:'Bump in the trail',gap8:'Gap in the trail',duck8:'Overhanging bough',roots8:'Tree roots',ledge8:'Rock shelf',stream8:'Stream'};
+const clearance={log:.34,birchLog:.33,sticks:.29,snowLog:.38,driftwood:.37,scree:.42,crack8:.22,bump8:.40,gap8:.30,roots8:.30,ledge8:.80,stream8:.30};
 const step=1/120, jumpTime=1.18, halfRoad=2.35, offset=3.65;
 // Difficulty. Normal is the original game. Easy gives longer rides, more
 // forgiving jumps and fewer obstacles; Hard tightens all of them.
@@ -916,14 +916,14 @@ function weather(s){
 }
 // Randomize each ride, favor local obstacles, and break up long runs of one action.
 const obstaclePools=[
- [['log','birchLog','sticks','crack8','bump8','gap8','roots8'],['stump','boulder','branch']],
- [['log','sticks','birchLog','crack8','bump8','gap8','roots8','roots8'],['branch','boulder','stump']],
- [['scree','log','sticks','crack8','bump8','gap8','roots8','ledge8'],['boulder','stump','branch']],
- [['driftwood','sticks','scree','crack8','bump8','gap8'],['branch','boulder','stump']],
- [['snowLog','birchLog','sticks','scree','crack8','bump8','gap8','roots8','ledge8'],['branch','boulder','stump']],
- [['scree','sticks','driftwood','crack8','bump8','gap8','ledge8'],['boulder','branch']],
- [['driftwood','sticks','log','crack8','bump8','gap8'],['stump','boulder','branch']],
- [['scree','log','sticks','crack8','bump8','gap8','ledge8','ledge8'],['boulder','stump','branch']]
+ [['log','birchLog','sticks','crack8','stream8','gap8','roots8'],['stump','boulder','branch']],
+ [['log','sticks','birchLog','crack8','stream8','gap8','roots8','roots8'],['branch','boulder','stump']],
+ [['scree','log','sticks','crack8','stream8','gap8','roots8','ledge8'],['boulder','stump','branch']],
+ [['driftwood','sticks','scree','crack8','stream8','gap8'],['branch','boulder','stump']],
+ [['snowLog','birchLog','sticks','scree','crack8','stream8','gap8','roots8','ledge8'],['branch','boulder','stump']],
+ [['scree','sticks','driftwood','crack8','stream8','gap8','ledge8'],['boulder','branch']],
+ [['driftwood','sticks','log','crack8','stream8','gap8'],['stump','boulder','branch']],
+ [['scree','log','sticks','crack8','stream8','gap8','ledge8','ledge8'],['boulder','stump','branch']]
 ];
 function nextHazard(){
  const g=game,i=g.serial++,r=rng(g.seed^Math.imul(i+1,0x9e3779b1)),lap=floor((g.next-g.startAt)/lengthM);
@@ -957,7 +957,7 @@ function nextHazard(){
  if(diff8.duck&&!surprise&&r()<diff8.duck&&[0,1,2,4,7].includes(region))kind='duck8';
  if(kind.endsWith('8')&&kind!=='duck8'&&stepsNear8(g.next,6))kind=pools[0][0];
  g.hazards.push({type:kind,x:kind==='duck8'?0:x,side,z:g.next,half:kind==='duck8'?3:half,dodge:kind==='duck8'?false:dodge,done:false,appearance,...geology});
- if(['crack8','bump8','gap8','roots8','ledge8'].includes(kind))groundHazard8(g.hazards.at(-1),region);
+ if(['crack8','bump8','gap8','roots8','ledge8','stream8'].includes(kind))groundHazard8(g.hazards.at(-1),region);
  const linked=i>1&&r()<.36&&(!prev||g.next-prev.z>=34);
  g.next+=floor(max(22,((linked?26+7*r():35+15*r())-min(lap,4)*diff8.ramp)*diff8.gap));
 }
@@ -996,6 +996,18 @@ function groundStep8(g){
   }
   if(hind>e.far+.05){h.done=true;if(seen){g.h=1;collide(h);g.h=0}}
  }
+}
+// For a crack, stream or gap: would a jump started now clear it? The
+// front hooves must take off before the near lip, and the hind hooves
+// (about two metres back) must come down beyond the far lip.
+function openingWindow8(g,h){
+ const e=edges8(h,g.x),D=max(2.7/at(g.s,'metres'),g.close??g.v)*jumpTime*.97;
+ return g.s+.25<e.near-.02&&g.s+D-1.9>e.far+.05
+}
+// Too slow for this width: even a perfectly timed jump would land short.
+function tooSlow8(g,h){
+ const e=edges8(h,g.x),D=max(2.7/at(g.s,'metres'),g.close??g.v)*jumpTime*.97;
+ return D<2.15+(e.far-e.near)+.07
 }
 // Station of the rider's eye, the same as the camera uses.
 function eyeS8(g){return g.s-offset*cos(yawDelta(trailYaw3(g.s),g.yaw??trailYaw3(g.s)))/at(g.s,'metres')}
@@ -2648,23 +2660,24 @@ function drawLizard(h,x,y,s){
 // look: ice cracks in the bay, dry fissures in the desert, root ridges in
 // the forest, snowdrift ridges, sand ridges, peat hummocks, tidal channels.
 function groundHazard8(h,zone,bridge=false){
+ if(h.type==='stream8'&&(bridge||segment(floor(h.z)).span<=12))h.type='gap8';
  h.ground8=true;h.x=0;h.half=2.6;h.dodge=false;h.bridge8=bridge||segment(floor(h.z)).span<=12;
  const pick=(m,d)=>m[zone]||d;
- h.label8=h.type==='roots8'?(zone===4?'Frozen roots':'Tree roots'):h.type==='ledge8'?pick({2:'Granite shelf',4:'Icy rock shelf',5:'Sandstone ledge',7:'Granite slabs'},'Rock shelf'):h.type==='crack8'?pick({4:'Ice crack',5:'Dry fissure',3:'Sand crack',6:'Mud crack'},'Crack in the trail')
+ h.label8=h.type==='stream8'?pick({0:'Brook',1:'Forest stream',2:'Mountain runoff',3:'Beach runnel',4:'Meltwater stream',5:'Oasis runoff',6:'Tidal runnel',7:'Moorland burn'},'Stream'):h.type==='roots8'?(zone===4?'Frozen roots':'Tree roots'):h.type==='ledge8'?pick({2:'Granite shelf',4:'Icy rock shelf',5:'Sandstone ledge',7:'Granite slabs'},'Rock shelf'):h.type==='crack8'?pick({4:'Ice crack',5:'Dry fissure',3:'Sand crack',6:'Mud crack'},'Crack in the trail')
   :h.type==='bump8'?pick({1:'Root ridge',4:'Snowdrift ridge',3:'Sand ridge',5:'Sand ridge',6:'Mud bank',7:'Peat hummock',2:'Rock ledge'},'Earth bump')
   :h.bridge8?'Gap in the bridge':pick({4:'Ice gap',6:'Tidal channel',3:'Tidal channel',5:'Dry wash',7:'Peat gully'},'Washed-out gap');
- h.len8=h.type==='crack8'?1.1:h.type==='bump8'?1.8:h.type==='roots8'?2.6:2.2;
+ h.len8=h.type==='stream8'?1.3:h.type==='crack8'?1.1:h.type==='bump8'?1.8:h.type==='roots8'?2.6:2.2;
  // Shape across the trail: lateral samples with a wandering centre line,
  // a half-width (how far each lip sits from the centre) and a depth.
  const r=rng(h.appearance*17+3),n=26,pts=[];let wander=0;
- const span=h.bridge8?2.3:h.type==='bump8'?2.9:3.5,half=h.type==='crack8'?.32:h.type==='gap8'?(h.bridge8?.85:1.05):.8;
+ const span=h.bridge8?2.3:h.type==='bump8'?2.9:h.type==='stream8'?3.4:3.5,half=h.type==='stream8'?.62:h.type==='crack8'?.32:h.type==='gap8'?(h.bridge8?.85:1.05):.8;
  for(let i=0;i<=n;i++){
   const x=-span+2*span*i/n,u=i/n,mid=sin(PI*u);
-  wander=clamp(wander+(r()-.5)*.16,-.45,.45);
-  const ends=h.type==='bump8'||h.type==='roots8'||h.type==='ledge8'||h.bridge8?1:smooth(min(u,1-u)/.18);
-  pts.push({x,ds:wander+(h.type==='crack8'?.3*sin(u*5.3+h.appearance):0),w:half*ends*(h.type==='crack8'?(.6+.4*mid)*(.8+.4*r()):.88+.24*r())})
+  wander=h.type==='stream8'?clamp(wander+(r()-.5)*.26,-.5,.5):clamp(wander+(r()-.5)*.16,-.45,.45);
+  const ends=h.type==='stream8'||h.type==='bump8'||h.type==='roots8'||h.type==='ledge8'||h.bridge8?1:smooth(min(u,1-u)/.18);
+  pts.push({x,ds:wander+(h.type==='crack8'?.3*sin(u*5.3+h.appearance):0),w:half*ends*(h.type==='stream8'?.7+.5*(.5+.5*sin(u*7.3+h.appearance))*(.85+.3*r()):h.type==='crack8'?(.6+.4*mid)*(.8+.4*r()):.88+.24*r())})
  }
- h.shape8=pts;h.depth8=h.type==='crack8'?1.1:h.type==='gap8'?(h.bridge8?3:1.5):0;h.rise8=h.type==='bump8'?.78:h.type==='roots8'?.26:h.type==='ledge8'?.82:0;
+ h.shape8=pts;h.side8=r()<.5?1:-1;h.depth8=h.type==='stream8'?.62:h.type==='crack8'?1.1:h.type==='gap8'?(h.bridge8?3:1.5):0;h.rise8=h.type==='bump8'?.78:h.type==='roots8'?.26:h.type==='ledge8'?.82:0;
  if(h.type==='roots8')roots8(h,r);if(h.type==='ledge8')slabs8(h,r)
 }
 // Raised features across the trail that are cleared like a bump: an earth
@@ -2722,6 +2735,45 @@ function groundFeature8(h,cam,zone,L){
  const icy=zone===4,dry=zone===5||zone===3,grassy=[0,1,2,6,7].includes(zone);
  const earth=icy?'#9bbcd6':hex(soil[0]),wall=icy?'#6f9cc0':h.bridge8?'#7e7a70':hex(soil[1].map(v=>v*.85)),deep=icy?'#0b2338':'#120b07',lip=icy?'#f4fbff':hex(soil[0].map(v=>min(255,v*1.22)));
  const P=h.shape8,n=P.length-1,ok=q=>q.z>.5;
+ if(h.type==='stream8'){
+  // A brook across the trail: wet banks dropping to running water, with
+  // stones breaking the surface and the sky caught in the far half. Past
+  // the trail edges it fades into the verge instead of stopping square.
+  const near=[],far=[],wn=[],wf=[];
+  for(const p of P){near.push(pt8(cam,h.z+p.ds-p.w,p.x));far.push(pt8(cam,h.z+p.ds+p.w,p.x));wn.push(pt8(cam,h.z+p.ds-p.w*.74,p.x,-.2));wf.push(pt8(cam,h.z+p.ds+p.w*.84,p.x,-.2))}
+  if(!near.every(ok)||!far.every(ok))return;
+  const strip=(A,B,i0,i1)=>{c.beginPath();for(let i=i0;i<=i1;i++)i>i0?c.lineTo(A[i].x,A[i].y):c.moveTo(A[i].x,A[i].y);for(let i=i1;i>=i0;i--)c.lineTo(B[i].x,B[i].y);c.closePath()};
+  const line=(A,i0,i1)=>{c.beginPath();for(let i=i0;i<=i1;i++)i>i0?c.lineTo(A[i].x,A[i].y):c.moveTo(A[i].x,A[i].y)};
+  const top=min(...far.map(q=>q.y)),bot=max(...near.map(q=>q.y)),sky=zone===7?'#9fb3c2':icy?'#b9d6ea':'#9cc3d8';
+  const bankGr=c.createLinearGradient(0,top,0,max(...wf.map(q=>q.y)));
+  bankGr.addColorStop(0,tone(icy?'#c9dbe8':hex(soil[1]),.8));bankGr.addColorStop(1,tone(icy?'#5f7f96':hex(soil[1].map(v=>v*.4))));
+  const waterGr=c.createLinearGradient(0,min(...wf.map(q=>q.y)),0,max(...wn.map(q=>q.y)));
+  waterGr.addColorStop(0,tone(sky,1.0));waterGr.addColorStop(.5,tone(icy?'#6f9fbf':'#4d7486'));waterGr.addColorStop(1,tone(zone===7?'#3a2e22':icy?'#2f5874':'#2c4650'));
+  const layers=(i0,i1)=>{
+   c.save();c.globalAlpha*=.4;c.lineJoin='round';c.strokeStyle=tone(icy?'#7f9db4':hex(soil[1].map(v=>v*.6)));c.lineWidth=max(2,far[n>>1].sc*.2);line(far,i0,i1);c.stroke();line(near,i0,i1);c.stroke();c.restore();
+   strip(far,wf,i0,i1);c.fillStyle=bankGr;c.fill();
+   if(!icy){strip(far,wf,i0,i1);texFill8(stoneTex8(zone),far[n>>1],.7,.5)}
+   strip(wf,wn,i0,i1);c.fillStyle=waterGr;c.fill();
+   c.strokeStyle=tone(icy?'#ffffff':grassy?'#5d7a35':lip,1.0);c.lineWidth=max(.8,far[n>>1].sc*.03);line(far,i0,i1);c.stroke();
+   c.strokeStyle=tone(icy?'#f4fbff':grassy?'#3f5726':hex(soil[1].map(v=>v*.6)),icy?1.05:.9);c.lineWidth=max(1.2,near[n>>1].sc*.05);line(near,i0,i1);c.stroke()
+  };
+  // Full strength across the tread, then a short fade on each side.
+  const inner=P.map((p,i)=>abs(p.x)<=2.55?i:-1).filter(i=>i>=0),a0=inner[0],a1=inner.at(-1);
+  layers(a0,a1);
+  for(const [from,dir] of [[a0,-1],[a1,1]])for(let i=from,k=1;i+dir>=0&&i+dir<=n;i+=dir,k++){
+   c.save();c.globalAlpha*=max(0,1-k/4);layers(min(i,i+dir),max(i,i+dir));c.restore()}
+  // Ripples drifting downstream, and stones with white water beside them.
+  c.save();strip(wf,wn,a0,a1);c.clip();
+  const flow=(game.clock*.8*(h.side8||1))%1;c.lineCap='round';
+  for(let k=0;k<22;k++){const u=mod(r()+flow,1),v=r(),i=clamp(floor(lerp(a0,a1,u)),a0,a1),p=P[i],q=pt8(cam,h.z+p.ds+(v-.5)*p.w*1.4,p.x,-.2);if(!ok(q))continue;
+   c.strokeStyle=k%3?'rgba(255,255,255,.28)':'rgba(10,20,25,.25)';c.lineWidth=max(.6,q.sc*.012);c.beginPath();c.moveTo(q.x-q.sc*.18,q.y);c.quadraticCurveTo(q.x,q.y-q.sc*.015,q.x+q.sc*.18,q.y);c.stroke()}
+  c.restore();
+  for(let k=0;k<5;k++){const i=a0+floor(r()*(a1-a0)),p=P[i],q=pt8(cam,h.z+p.ds+(r()-.5)*p.w,p.x+(r()-.5)*.3,-.2);if(!ok(q))continue;
+   const w=q.sc*(.18+.18*r());rockImage8(zone,{x:q.x,y:q.y+w*.12},w*1.3,w*.8,r()<.5,L,k);
+   c.strokeStyle='rgba(255,255,255,.5)';c.lineWidth=max(.6,q.sc*.015);c.beginPath();c.ellipse(q.x-(h.side8||1)*w*.5,q.y,w*.25,w*.08,0,0,PI);c.stroke()}
+  if(grassy&&!icy)for(let i=a0;i<=a1;i++)for(const E of [near,far]){if(r()<.5)continue;const q=E[i];c.strokeStyle=tone(zone===7?'#6c6a35':'#6f8d3c');c.lineWidth=max(.5,q.sc*.012);for(const b of [-1,0,1]){c.beginPath();c.moveTo(q.x,q.y);c.lineTo(q.x+b*q.sc*.05,q.y-q.sc*(.08+.06*r()));c.stroke()}}
+  return
+ }
  if(h.type==='roots8'){
   // An eroded hollow round the roots, then each root as a ribbon, thin first.
   const tubes=h.roots8.map(R=>R.map(p=>({p,q:pt8(cam,h.z+p.ds,p.x,max(0,p.up)),g:pt8(cam,h.z+p.ds,p.x,0)})));
@@ -2797,6 +2849,99 @@ function groundFeature8(h,cam,zone,L){
  for(const [end,dir] of [[0,-1],[n,1]]){
   let s0=h.z+P[end].ds,x0=P[end].x,prev=pt8(cam,s0,x0);
   for(let k=0;k<6;k++){s0+=(r()-.5)*.5;x0+=dir*(.12+.12*r());const q=pt8(cam,s0,x0);if(!ok(q))break;c.lineWidth=max(.5,q.sc*.02*(1-k/6));c.beginPath();c.moveTo(prev.x,prev.y);c.lineTo(q.x,q.y);c.stroke();prev=q}
+ }
+}
+// Photographic surfaces for drawn ground features: stone from the boulder
+// photographs and bark from the dead-log photograph, tinted like the scenery.
+const tex8=new Map();
+function tinted8(name,t,crop){
+ const key=name+'|'+(t||'')+'|'+(crop||'');if(tex8.has(key))return tex8.get(key);
+ const f=pack3.plants[name],A=art.plants;if(!f||!A?.naturalWidth)return null;
+ let [x,y,w,h]=f;if(crop){x+=w*crop[0];y+=h*crop[1];w*=crop[2];h*=crop[3]}
+ const cv=document.createElement('canvas');cv.width=max(2,Math.round(w));cv.height=max(2,Math.round(h));
+ const p=cv.getContext('2d');p.drawImage(A,x,y,w,h,0,0,cv.width,cv.height);
+ if(t){const d=p.getImageData(0,0,cv.width,cv.height),a=d.data;for(let i=0;i<a.length;i+=4){a[i]=min(255,a[i]*t[0]);a[i+1]=min(255,a[i+1]*t[1]);a[i+2]=min(255,a[i+2]*t[2])}p.putImageData(d,0,0)}
+ tex8.set(key,cv);return cv
+}
+// A seamless tile: the crop and its mirror images, two by two.
+function pattern8(name,t,crop){
+ const key='P|'+name+'|'+(t||'')+'|'+crop;if(tex8.has(key))return tex8.get(key);
+ const src=tinted8(name,t,crop);if(!src)return null;
+ const w=src.width,h=src.height,cv=document.createElement('canvas');cv.width=w*2;cv.height=h*2;const p=cv.getContext('2d');
+ for(const [sx,sy] of [[1,1],[-1,1],[1,-1],[-1,-1]]){p.save();p.translate(sx<0?2*w:0,sy<0?2*h:0);p.scale(sx,sy);p.drawImage(src,0,0);p.restore()}
+ const pat=c.createPattern(cv,'repeat');const out={pat,w:cv.width,h:cv.height};tex8.set(key,out);return out
+}
+// Stone for a zone: its usual rock, tinted as on the hillsides.
+function stoneKind8(z){return ({1:'mossrock',2:'granite',4:'rock',5:'sandstone',7:'granite',3:'chalk'})[z]||'rock'}
+function stoneTex8(z){const k=stoneKind8(z),kin=kin3[k],name=k==='mossrock'?'boulder_a':'boulder_c';return pattern8(name,kin?.t,[.22,.28,.5,.42])}
+function barkTex8(){return pattern8('deadlog',null,[.12,.36,.72,.3])}
+// Fill the current path with a texture laid at a given size, in metres.
+function texFill8(tex,q,metres,dark=0,rot=0){
+ if(!tex)return false;const k=max(.02,q.sc*metres/tex.w);
+ tex.pat.setTransform(new DOMMatrix().translate(q.x,q.y).rotate(rot).scale(k,k));
+ c.fillStyle=tex.pat;c.fill();
+ if(dark>0){c.fillStyle='rgba(0,0,0,'+dark+')';c.fill()}
+ return true
+}
+// A whole boulder photograph, for rocks set at the ends of steps.
+function rockImage8(z,q,w,h,flip,L,v){
+ const k=stoneKind8(z),kin=kin3[k==='mossrock'?'rock':k],name=['boulder_a','boulder_b','boulder_c'][v%3];
+ const img=tinted8(name,kin?.t);if(!img)return;
+ c.save();if(L<.98)c.filter='brightness('+L.toFixed(2)+')';
+ c.translate(q.x,q.y);if(flip)c.scale(-1,1);c.drawImage(img,-w/2,-h*.92,w,h);c.restore()
+}
+// The overhead bough (Hard): one long limb from a tree at the verge that
+// crosses the whole trail at head height, hung with leaves, moss or ice.
+// Dodge branches are side trees; this one spans the trail, so duck.
+function boughShape8(h){
+ if(h.bough8)return h.bough8;
+ const r=rng(h.appearance*29+5),side=h.side||1,pts=[],m=18;
+ for(let i=0;i<=m;i++){const u=i/m;pts.push({u,x:side*lerp(3.0,-3.4,u),ds:.18*sin(u*4+r()*.3)+(r()-.5)*.05,up:lerp(3.0,2.1,smooth(min(1,u*1.6)))+.12*u*u+.05*sin(u*11),w:lerp(.44,.13,u)*(1+.12*sin(u*17))})}
+ const twigs=[];for(let k=0;k<9;k++){const u=.2+.75*r();twigs.push({u,dx:(r()-.5)*.8,ds:(r()-.5)*1.1,du:.3+.45*r(),w:.05+.04*r()})}
+ const hang=[];for(let k=0;k<52;k++){const u=.12+.86*r();hang.push({u,dx:(r()-.5)*.25,ds:(r()-.5)*.35,len:.18+.4*r(),seed:floor(r()*1e6)})}
+ return h.bough8={side,pts,twigs,hang}
+}
+function drawBough8(h,cam,zone,L){
+ const tone=(hex,k=1)=>dimCss3(hex,clamp(L*k,0,1.3)),B=boughShape8(h),ok=q=>q.z>.4,icy=zone===4;
+ const at8=(u)=>{const m=B.pts.length-1,f=clamp(u)*m,i=min(m-1,floor(f)),t=f-i,a=B.pts[i],b=B.pts[i+1];return {x:lerp(a.x,b.x,t),ds:lerp(a.ds,b.ds,t),up:lerp(a.up,b.up,t),w:lerp(a.w,b.w,t)}};
+ const P=B.pts.map(p=>({p,q:pt8(cam,h.z+p.ds,p.x,p.up)}));
+ if(!P.every(t=>ok(t.q)))return;
+ // Ground shadow of the limb, soft, across the trail.
+ c.save();c.globalAlpha*=.18;c.strokeStyle='#000';c.lineCap='round';c.lineWidth=max(2,P[9].q.sc*.5);c.beginPath();
+ B.pts.forEach((p,i)=>{const g=pt8(cam,h.z+p.ds+.4,p.x,0);i?c.lineTo(g.x,g.y):c.moveTo(g.x,g.y)});c.stroke();c.restore();
+ // Twigs rising from the limb, behind the leaves.
+ c.lineCap='round';
+ for(const t of B.twigs){const a=at8(t.u),q0=pt8(cam,h.z+a.ds,a.x,a.up),q1=pt8(cam,h.z+a.ds+t.ds,a.x+t.dx,a.up+t.du);if(!ok(q0)||!ok(q1))continue;
+  c.strokeStyle=tone(icy?'#5a5048':'#3f3026');c.lineWidth=max(.8,t.w*q0.sc);c.beginPath();c.moveTo(q0.x,q0.y);c.quadraticCurveTo((q0.x+q1.x)/2,q0.y,q1.x,q1.y);c.stroke();
+  const R=rng(floor(t.u*1e5)),sc=q1.sc;
+  if(icy){c.fillStyle=tone('#f6fbff',1.05);c.beginPath();c.ellipse(q1.x,q1.y,sc*.14,sc*.06,0,0,TAU);c.fill();continue}
+  const greens=zone===2||zone===7?['#2f4a2c','#3d5a33','#263f26']:['#4a6f2b','#3b5e24','#5e823a','#6b8f3e'];
+  for(let k=0;k<16;k++){c.fillStyle=tone(greens[k%greens.length],.8+.35*R());c.beginPath();c.ellipse(q1.x+(R()-.5)*sc*.4,q1.y+(R()-.5)*sc*.25,sc*(.04+.03*R()),sc*(.02+.012*R()),(R()-.5)*1.5,0,TAU);c.fill()}}
+ // The limb itself: a ribbon filled with bark, shaded round.
+ const run=P.map(t=>({x:t.q.x,y:t.q.y,w:max(1,t.p.w*t.q.sc)}));
+ {const L2=[],R2=[];
+  for(let i=0;i<run.length;i++){const a=run[max(0,i-1)],b=run[min(run.length-1,i+1)];let dx=b.x-a.x,dy=b.y-a.y;const nn=Math.hypot(dx,dy)||1;let nx=-dy/nn,ny=dx/nn;if(ny>0){nx=-nx;ny=-ny}const hw=run[i].w/2;L2.push([run[i].x+nx*hw,run[i].y+ny*hw]);R2.push([run[i].x-nx*hw,run[i].y-ny*hw])}
+  const shape=()=>{c.beginPath();L2.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));for(let i=R2.length-1;i>=0;i--)c.lineTo(R2[i][0],R2[i][1]);c.closePath()};
+  shape();c.fillStyle=tone('#4a3a2d');c.fill();
+  shape();texFill8(barkTex8(),run[4],.9,1-clamp(L*.85,0,1),-8);
+  shape();const ys=run.map(p=>p.y),wm=max(...run.map(p=>p.w)),gr=c.createLinearGradient(0,min(...ys)-wm/2,0,max(...ys)+wm/2);
+  gr.addColorStop(0,'rgba(255,245,225,.18)');gr.addColorStop(.45,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(10,6,3,.55)');c.fillStyle=gr;c.fill();
+  if(icy){c.fillStyle=tone('#f7fbff',1.05);c.beginPath();L2.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));for(let i=L2.length-1;i>=0;i--)c.lineTo(lerp(L2[i][0],run[i].x,.55),lerp(L2[i][1],run[i].y,.55)+run[i].w*.08);c.closePath();c.fill()}
+ }
+ // What hangs from it: leaf sprays, grey beard-moss, or icicles.
+ const leafy=!icy,moss=zone===1||zone===7,needles=zone===2;
+ for(const d of B.hang){
+  const a=at8(d.u),q=pt8(cam,h.z+a.ds+d.ds,a.x+d.dx,a.up-a.w*.4);if(!ok(q))continue;
+  const R=rng(d.seed),sc=q.sc;
+  if(icy){c.fillStyle='rgba(220,238,250,.85)';c.beginPath();c.moveTo(q.x-sc*.025,q.y);c.lineTo(q.x+sc*.025,q.y);c.lineTo(q.x,q.y+sc*d.len*.7);c.closePath();c.fill();continue}
+  if(moss&&R()<.55){c.strokeStyle=tone(zone===7?'#8f9a6a':'#a3ad8a',.95);c.lineWidth=max(.5,sc*.012);for(let k=0;k<4;k++){c.beginPath();c.moveTo(q.x+(R()-.5)*sc*.08,q.y);c.quadraticCurveTo(q.x+(R()-.5)*sc*.1,q.y+sc*d.len*.5,q.x+(R()-.5)*sc*.06,q.y+sc*d.len*(.8+.4*R()));c.stroke()}continue}
+  // A drooping spray: a thin stem and leaves along it.
+  const tipX=q.x+(R()-.5)*sc*.15,tipY=q.y+sc*d.len;
+  c.strokeStyle=tone('#3e3023');c.lineWidth=max(.5,sc*.01);c.beginPath();c.moveTo(q.x,q.y);c.quadraticCurveTo(q.x,(q.y+tipY)/2,tipX,tipY);c.stroke();
+  const greens=needles?['#2f4a2c','#3d5a33','#263f26']:zone===0?['#5f8a35','#4e7a2c','#77a043']:['#4a6f2b','#3b5e24','#5e823a'];
+  for(let k=0;k<(needles?10:7);k++){const f=.15+.85*k/(needles?10:7),x=lerp(q.x,tipX,f)+(R()-.5)*sc*.07,y=lerp(q.y,tipY,f);
+   c.fillStyle=tone(greens[k%3],.85+.3*R());c.beginPath();
+   if(needles)c.ellipse(x,y,sc*.05,sc*.012,(R()-.5)*1.2,0,TAU);else c.ellipse(x,y,sc*(.035+.02*R()),sc*(.018+.01*R()),(R()-.5)*1.4,0,TAU);c.fill()}
  }
 }
 // Trail structure. Climbs get log or stone steps lined with rocks, forest
@@ -2950,12 +3095,13 @@ function decorPiece8(d,S,cam,L){
   c.save();c.globalAlpha*=.35;strip(front,front.map(q=>({x:q.x,y:q.y+max(1.5,q.sc*.06)})));c.fillStyle='#000';c.fill();c.restore();
   if(d.kind==='logstep'){
    // Weathered log: rounded face, pale top, grey end grain.
-   strip(top,front);
-   const t0=min(...top.map(q=>q.y)),b0=max(...front.map(q=>q.y));
-   const gr=c.createLinearGradient(0,t0,0,b0);
-   gr.addColorStop(0,tone(icy?'#d7d2c6':'#bdb3a0',1.05));gr.addColorStop(.35,tone(icy?'#a8a090':'#8c8270'));gr.addColorStop(1,tone('#463e33'));
-   c.fillStyle=gr;c.fill();
-   strip(back,top);c.fillStyle=tone(icy?'#f2f7fa':'#a69c88',1.05);c.fill();
+   // Bark photograph laid along the log, then shading to round it.
+   const mid=front[n>>1],t0=min(...top.map(q=>q.y)),b0=max(...front.map(q=>q.y)),dim=1-clamp(L,0,1);
+   strip(top,front);c.fillStyle=tone('#5d5244');c.fill();
+   strip(top,front);texFill8(barkTex8(),mid,1.1,dim*.85);
+   strip(top,front);let gr=c.createLinearGradient(0,t0,0,b0);
+   gr.addColorStop(0,'rgba(255,248,230,.22)');gr.addColorStop(.35,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(8,6,4,.6)');c.fillStyle=gr;c.fill();
+   strip(back,top);texFill8(barkTex8(),mid,1.1,dim*.85);strip(back,top);c.fillStyle=icy?tone('#f2f7fa',1.05):'rgba(255,248,230,.25)';c.fill();
    c.strokeStyle=tone('#3b342b',.9);c.lineWidth=max(.5,front[n>>1].sc*.008);
    for(let k=0;k<3;k++){const f=.3+.2*k;c.beginPath();top.forEach((q,i)=>{const p=front[i],yy=lerp(q.y,p.y,f)+(r()-.5)*.6;i?c.lineTo(lerp(q.x,p.x,f),yy):c.moveTo(lerp(q.x,p.x,f),yy)});c.globalAlpha*=.4;c.stroke();c.globalAlpha/=.4}
    for(const e of [0,n]){const a=top[e],b=front[e],rx=max(1,abs(b.y-a.y)*.55);oval(c,lerp(a.x,b.x,.5),lerp(a.y,b.y,.5),rx*.8,rx,tone('#cfc4ae'));c.strokeStyle=tone('#7d725f');c.lineWidth=max(.5,rx*.12);c.beginPath();c.ellipse(lerp(a.x,b.x,.5),lerp(a.y,b.y,.5),rx*.45,rx*.55,0,0,TAU);c.stroke()}
@@ -2965,10 +3111,13 @@ function decorPiece8(d,S,cam,L){
    while(i0<n){
     const i1=min(n,i0+3+floor(r()*4));
     const F=front.slice(i0,i1+1),T=top.slice(i0,i1+1).map((q,k)=>({x:q.x,y:q.y+(k&&k<i1-i0?(r()-.5)*q.sc*.03:q.sc*.02)})),B=back.slice(i0,i1+1);
-    strip(T,F);
+    // Stone photograph on the face and top; the face is shaded, the top lit.
+    const tex=stoneTex8(z),mid=F[F.length>>1],dim=1-clamp(L,0,1);
+    strip(T,F);c.fillStyle=tone(rock[1]);c.fill();strip(T,F);texFill8(tex,mid,1.3,dim*.85,i0*37);
     const t0=min(...T.map(q=>q.y)),b0=max(...F.map(q=>q.y)),gr=c.createLinearGradient(0,t0,0,b0);
-    gr.addColorStop(0,tone(rock[1],1.05));gr.addColorStop(1,tone(rock[2]));c.fillStyle=gr;c.fill();
-    strip(B,T);c.fillStyle=tone(icy?'#f2f7fa':rock[0],1.08);c.fill();
+    gr.addColorStop(0,'rgba(0,0,0,.05)');gr.addColorStop(1,'rgba(0,0,0,.5)');strip(T,F);c.fillStyle=gr;c.fill();
+    strip(B,T);c.fillStyle=tone(rock[0]);c.fill();strip(B,T);texFill8(tex,mid,1.3,dim*.85,i0*53+20);
+    strip(B,T);c.fillStyle=icy?tone('#f2f7fa',1.05):'rgba(255,250,240,.16)';c.fill();
     c.strokeStyle='rgba(20,18,15,.45)';c.lineWidth=max(.6,F[0].sc*.012);c.beginPath();c.moveTo(T[0].x,T[0].y);c.lineTo(F[0].x,F[0].y);c.stroke();
     i0=i1
    }
@@ -2977,8 +3126,8 @@ function decorPiece8(d,S,cam,L){
   for(const side of [-1,1]){
    if(r()<.3)continue;
    const q=pt8(cam,S+.05+(r()-.5)*.5,side*(2.05+.4*r()),0);if(!ok(q))continue;
-   const sz=(.16+.3*r()*r()+.08*r())*q.sc;trailRock8(q,sz*(1+.5*r()),sz*(.65+.3*r()),tone,rock,r,icy);
-   if(r()<.35){const q2=pt8(cam,S+d.gap*.45,side*(2.3+.2*r()),0);if(ok(q2)){const s2=(.18+.14*r())*q2.sc;trailRock8(q2,s2*1.2,s2*.8,tone,rock,r,icy)}}
+   const sz=(.16+.3*r()*r()+.08*r())*q.sc;rockImage8(z,q,sz*2.1*(1+.4*r()),sz*1.3,r()<.5,L,floor(r()*3));
+   if(r()<.35){const q2=pt8(cam,S+d.gap*.45,side*(2.3+.2*r()),0);if(ok(q2)){const s2=(.18+.14*r())*q2.sc;rockImage8(z,q2,s2*2.2,s2*1.3,r()<.5,L,floor(r()*3))}}
   }
   return
  }
@@ -3006,6 +3155,7 @@ function decorPiece8(d,S,cam,L){
   path(ring);c.fillStyle=tone(rock[2]);c.fill();
   path(rise);const t0=min(...rise.map(q=>q.y)),b0=max(...rise.map(q=>q.y)),gr=c.createLinearGradient(0,t0,0,b0);
   gr.addColorStop(0,tone(icy?'#e4ecf2':rock[1],1.02));gr.addColorStop(1,tone(rock[1],.82));c.fillStyle=gr;c.fill();
+  if(!icy){path(rise);texFill8(stoneTex8(z),rise[0],.8,(1-clamp(L,0,1))*.85,d.rot*57);path(rise);c.fillStyle='rgba(0,0,0,.12)';c.fill()}
   // Soil and grit lapping over the edge, and a speckled weathered face.
   c.strokeStyle=tone(icy?'#d9e3ea':hex(soil[0]),.95);c.globalAlpha*=.55;c.lineWidth=max(.8,rise[0].sc*.05);path(ring);c.stroke();c.globalAlpha/=.55;
   for(let j=0;j<6;j++){const a=rise[floor(r()*n)],b=rise[floor(r()*n)],f=r();oval(c,lerp(a.x,b.x,f),lerp(a.y,b.y,f),a.sc*.025,a.sc*.012,tone(r()<.5?rock[0]:rock[2],.9))}
@@ -3986,8 +4136,10 @@ function hazard(h,a){
   // head height. Drawn as a scene sprite, so it has depth like other trees.
   // The limb runs at about 1.75 to 2.35 m: just over the horse's head and
   // right at the rider's. The base sits a little below the ground line.
-  const side=h.side||1,hgt=4.6*scale,w=hgt*1.38,trunk=a.cx+side*2.7*scale,sink=(G3.on?.32:.06)*scale;
-  paint(zone===4?'iceBranch':'branch',trunk-side*.16*w,y+sink,w,hgt,side<0);
+  const side=h.side||1,tree={0:'oak',1:'oak',2:'windpine',4:'snowoak',7:'windpine'}[zone]||'oak',th=7.2*scale;
+  paint(tree,a.cx+side*3.35*scale,y+.05*scale,th*(treeWidths[tree]||.9),th,side<0);
+  const L=G3.on?.22+.78*air3.level:1,cam=eye3,draw=()=>drawBough8(h,cam,zone,L);
+  if(G3.on){const fade=c.globalAlpha;defer8.push(()=>{c.save();c.globalAlpha=fade;draw();c.restore()})}else{c.save();draw();c.restore()}
   return true
  }
  if(h.type==='ledge8'){
@@ -8424,9 +8576,9 @@ function updateHUD(){
   const d=h.type==='duck8'||h.ground8?lead:h.z-g.s,time=d/max(2.7/at(g.s,'metres'),g.close??g.v);
   // Ground check just ahead of the hooves, width check 1.5 m beyond it.
   const probe=g.s+.25+max(.6,(g.close??g.v)*.32),drop=h.ground8&&!ridge8(h)&&!groundRay8(g,probe,g.x),landing=groundRay8(g,probe+1.5,g.x);
-  const jumpable=h.type==='duck8'?time<=.7&&time>=0:h.type==='ledge8'?time<=.95&&time>=.22:!h.dodge&&(time<=.99&&time>=.06||drop&&landing);
+  const jumpable=h.type==='duck8'?time<=.7&&time>=0:h.type==='ledge8'?time<=.95&&time>=.22:h.ground8&&!ridge8(h)?openingWindow8(g,h):!h.dodge&&(time<=.99&&time>=.06||drop&&landing);
   if(d<=max(23,g.v*2.7)){
-   const act=h.type==='duck8'?(g.duck8>0?'Ducking':jumpable?'Duck now · Shift':'Get ready to duck'):drop&&!landing?'Jump now · wide gap':isAnimal(h)?(h.target>0?'←  Dodge left':'Dodge right  →'):h.dodge?(h.x===0?'Steer left or right':h.x>0?'←  Steer left':'Steer right  →'):g.jump?'Jumping':h.type==='ledge8'?(time<=.95?'Jump now · big jump':'Big jump ahead'):jumpable?'Jump now':'Get ready to jump';
+   const act=h.type==='duck8'?(g.duck8>0?'Ducking':jumpable?'Duck now · Shift':'Get ready to duck'):h.ground8&&!ridge8(h)&&!g.jump&&tooSlow8(g,h)?'Speed up to clear it':drop&&!landing?'Jump now · wide gap':isAnimal(h)?(h.target>0?'←  Dodge left':'Dodge right  →'):h.dodge?(h.x===0?'Steer left or right':h.x>0?'←  Steer left':'Steer right  →'):g.jump?'Jumping':h.type==='ledge8'?(time<=.95?'Jump now · big jump':'Big jump ahead'):jumpable?'Jump now':'Get ready to jump';
    const s=act+'<b>'+(h.label8||labels[h.type])+' · '+Math.ceil(d)+' m</b>';
    if(sign.innerHTML!==s)sign.innerHTML=s;
    sign.classList.toggle('ready',h.type==='duck8'?jumpable&&!(g.duck8>0):jumpable&&!g.jump||h.dodge&&abs((h.target??h.x)-g.x)>h.half+.32);
